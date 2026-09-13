@@ -1,4 +1,5 @@
 from datetime import datetime
+from constants import resource_path
 from encrypt import Encryption
 
 class DataHider:
@@ -56,9 +57,10 @@ class DataHider:
         :param data_to_hide: The binary data to hide.
         :return: The path to the output file.
         """
-        output_path = f"hidden_{self.user_id}_{datetime.now().strftime('%Y%m%d%H%M%S')}.jpg"
+        output_filename = f"hidden_{self.user_id}_{datetime.now().strftime('%Y%m%d%H%M%S')}.jpg"
+        output_path = resource_path(output_filename)
 
-        with open(media_path, "rb") as media_file:
+        with open(resource_path(media_path), "rb") as media_file:
             media_data = media_file.read()
 
         with open(output_path, "wb") as output_file:
@@ -81,7 +83,7 @@ class DataHider:
         media_path = selected_media[1]  # Assuming image_path
         output_path = self.create_hidden_file(media_path, data_to_hide)
 
-        self.db_manager.insert_decrypted_media(self.user_id, 1, output_path)
+        self.db_manager.insert_decrypted_media(self.user_id, 1, output_filename)
 
-        self.encryptor.send_encrypted_message(self.client_socket, f"Data successfully hidden in {output_path}")
+        self.encryptor.send_encrypted_message(self.client_socket, f"Data successfully hidden in {output_filename}")
         return selected_media[0], 1, output_path

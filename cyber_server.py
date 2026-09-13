@@ -3,7 +3,7 @@ import threading
 import hashlib
 import tkinter as tk
 from tkinter import Label, scrolledtext, Toplevel, Listbox, Button
-from constants import IP, PORT
+from constants import IP, PORT, resource_path
 from db_manager import DatabaseManager
 from create_tables import create_all_tables, populate_media_menu
 from hide_png import DataHider
@@ -38,9 +38,9 @@ class Server:
 
     def play_audio(self):
         pygame.mixer.init()
-        pygame.mixer.music.load("C:\\Users\\maria\\OneDrive\\Dokumenti\\סייבר חומרים\\alin\\intro.mp3")
+        pygame.mixer.music.load(resource_path("intro.mp3"))
         pygame.mixer.music.play()
-        pygame.mixer.music.queue("C:\\Users\\maria\\OneDrive\\Dokumenti\\סייבר חומרים\\alin\\montana skies.mp3")
+        pygame.mixer.music.queue(resource_path("montana skies.mp3"))
 
     def update_gui_log(self, message):
         self.log_text.config(state=tk.NORMAL)
@@ -72,7 +72,7 @@ class Server:
         details_window.geometry("400x350")
 
         # Create and store image reference in the window itself to prevent garbage collection
-        bg_image = ImageTk.PhotoImage(Image.open(r"C:\Users\maria\OneDrive\Dokumenti\סייבר חומרים\alin\logo_cyber.jpeg"))
+        bg_image = ImageTk.PhotoImage(Image.open(resource_path("logo_cyber.jpeg")))
         bg_label = Label(details_window, image=bg_image)
         bg_label.image = bg_image  # Keep a reference to prevent garbage collection
         bg_label.place(relwidth=1, relheight=1)
@@ -101,7 +101,7 @@ class Server:
         history_window.geometry("600x400")
 
         # Create and store image reference in the window itself
-        bg_image = ImageTk.PhotoImage(Image.open(r"C:\Users\maria\OneDrive\Dokumenti\סייבר חומרים\alin\logo_cyber.jpeg"))
+        bg_image = ImageTk.PhotoImage(Image.open(resource_path("logo_cyber.jpeg")))
         bg_label = Label(history_window, image=bg_image)
         bg_label.image = bg_image  # Keep a reference to prevent garbage collection
         bg_label.place(relwidth=1, relheight=1)
@@ -124,7 +124,7 @@ class Server:
             def open_selected_image(event):
                 selected_index = image_listbox.curselection()
                 if selected_index:
-                    selected_path = image_paths[selected_index[0]]
+                    selected_path = resource_path(image_paths[selected_index[0]])
                     os.system(f'"{selected_path}"')
 
             image_listbox.bind("<Double-Button-1>", open_selected_image)
@@ -245,7 +245,7 @@ class Server:
         splash.overrideredirect(True)
 
         # Load and keep reference to splash image
-        logo = Image.open(r"C:\Users\maria\OneDrive\Dokumenti\סייבר חומרים\alin\poke.jpg").resize((400, 400))
+        logo = Image.open(resource_path("poke.jpg")).resize((400, 400))
         logo_photo = ImageTk.PhotoImage(logo)
         label = Label(splash, image=logo_photo)
         label.image = logo_photo  # Keep reference
@@ -262,7 +262,7 @@ class Server:
         self.root.geometry("500x500")
 
         # Load and keep reference to background image
-        self.bg_image = ImageTk.PhotoImage(Image.open(r"C:\Users\maria\OneDrive\Dokumenti\סייבר חומרים\alin\mizperamon1.png"))
+        self.bg_image = ImageTk.PhotoImage(Image.open(resource_path("mizperamon1.png")))
         bg_label = Label(self.root, image=self.bg_image)
         bg_label.place(relwidth=1, relheight=1)
 

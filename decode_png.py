@@ -1,5 +1,6 @@
 import os
 from datetime import datetime
+from constants import resource_path
 from encrypt import Encryption
 
 class ImageExtractor:
@@ -45,7 +46,8 @@ class ImageExtractor:
         :param data: binary media data
         :return: path to the temporary file
         """
-        temp_path = f"temp_{self.user_id}_{datetime.now().strftime('%Y%m%d%H%M%S')}.jpg"
+        temp_filename = f"temp_{self.user_id}_{datetime.now().strftime('%Y%m%d%H%M%S')}.jpg"
+        temp_path = resource_path(temp_filename)
         with open(temp_path, "wb") as temp_file:
             temp_file.write(data)
         return temp_path
@@ -65,12 +67,13 @@ class ImageExtractor:
                 break
             end_index += 2
 
-            output_file = f"hidden_{self.user_id}_{counter}_{datetime.now().strftime('%Y%m%d%H%M%S')}.jpg"
+            output_filename = f"hidden_{self.user_id}_{counter}_{datetime.now().strftime('%Y%m%d%H%M%S')}.jpg"
+            output_file = resource_path(output_filename)
             with open(output_file, "wb") as hidden_file:
                 hidden_file.write(media_data[start_index:end_index])
 
             self.found_images.append(output_file)
-            self.db_manager.insert_decrypted_media(self.user_id, 1, output_file)
+            self.db_manager.insert_decrypted_media(self.user_id, 1, output_filename)
             counter += 1
 
             start_index = media_data.find(self.jpeg_start, end_index)

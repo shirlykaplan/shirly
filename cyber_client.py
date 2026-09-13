@@ -5,18 +5,18 @@ import hashlib
 import tkinter as tk
 from tkinter import messagebox
 from PIL import Image
-from constants import IP, PORT, CHUNK_SIZE
+from constants import IP, PORT, CHUNK_SIZE, resource_path
 from encrypt import Encryption
 
 class Client:
     def __init__(self):
         self.decrypted_list_paths = [
-            r"C:\Users\maria\OneDrive\Dokumenti\סייבר חומרים\stegonagraphy\mail_photo.jpg"
+            resource_path("hidden_1_1_20250618001315.jpg")
         ]
         self.usual_images = [
-            r"C:\Users\maria\OneDrive\Pictures\chateau\IMG_3495.jpg",
-            r"C:\Users\maria\OneDrive\Pictures\chateau\REST1.png",
-            r"C:\Users\maria\OneDrive\Pictures\mitzperamon3.jpg"
+            resource_path("logo_cyber.jpeg"),
+            resource_path("poke.jpg"),
+            resource_path("mizperamon1.png")
         ]
         self.client_socket = None
         self.encryptor = Encryption()

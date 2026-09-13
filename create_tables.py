@@ -24,6 +24,7 @@ def create_all_tables(db_manager):
         "media_menu",
         "(id_media INT PRIMARY KEY, image_path VARCHAR(255), audio_path VARCHAR(255), video_path VARCHAR(255))"
     )
+    db_manager.fix_media_paths()
 
 def populate_media_menu(db_manager):
     """
@@ -33,9 +34,9 @@ def populate_media_menu(db_manager):
         db_manager: An initialized DatabaseManager instance
     """
     predefined_media = [
-        (1, r"C:\Users\Mamriot_User\Desktop\secret_service_project\JPG\Ransom.jpg", None, None),
-        (2, r"C:\Users\Mamriot_User\Desktop\secret_service_project\JPG\cover1_image.jpg", None, None),
-        (3, None, None, r"C:\Users\Mamriot_User\Desktop\secret_service_project\MP4\video.mp4")
+        (1, "logo_cyber.jpeg", None, None),
+        (2, "mizperamon1.png", None, None),
+        (3, None, None, "æÿêàÅ äæüÿ.mp4")
     ]
 
     existing_rows = db_manager.get_all_rows("media_menu")
@@ -47,3 +48,4 @@ def populate_media_menu(db_manager):
                 "(%s, %s, %s, %s)",
                 media
             )
+    db_manager.fix_media_paths()

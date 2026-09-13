@@ -1,4 +1,5 @@
 import os
+from constants import resource_path
 
 def extract_mp4_files(input_file, output_dir):
     # Ensure the output directory exists
@@ -57,6 +58,6 @@ def extract_mp4_files(input_file, output_dir):
 
 
 # Example usage
-input_file_path = "decode_.mp4"  # Replace with your file path
-output_directory = "extracted_files"
+input_file_path = resource_path("æÿêàÅ äæüÿ.mp4")
+output_directory = resource_path("extracted_files")
 extract_mp4_files(input_file_path, output_directory)

@@ -2,6 +2,7 @@
 # This file manages all interactions with the database using a class-based approach.
 
 from datetime import datetime
+import ntpath
 from mysql.connector import connect
 
 class DatabaseManager:
@@ -288,6 +289,30 @@ class DatabaseManager:
             print(f"Media record inserted: User ID={user_id}, Media Type={media_type_id}, Path={path}")
         else:
             print("Table `decrypted_media` does not exist.")
+
+    def fix_media_paths(self):
+        """Convert legacy absolute media paths in the database to filenames."""
+        cursor = self.conn.cursor()
+        tables_and_columns = {
+            "media_menu": ["image_path", "audio_path", "video_path"],
+            "decrypted_media": ["path_to_decrypted_media"]
+        }
+
+        for table_name, columns in tables_and_columns.items():
+            for column_name in columns:
+                cursor.execute(
+                    f"SELECT DISTINCT {column_name} FROM {table_name} "
+                    f"WHERE {column_name} IS NOT NULL"
+                )
+                for (stored_path,) in cursor.fetchall():
+                    if not ntpath.isabs(stored_path):
+                        continue
+                    relative_path = ntpath.basename(stored_path)
+                    cursor.execute(
+                        f"UPDATE {table_name} SET {column_name} = %s WHERE {column_name} = %s",
+                        (relative_path, stored_path)
+                    )
+        self.conn.commit()
 
     def increment_client_statistics(self, user_hash, files_uploaded=0, hidden_data_files=0):
         """Increase the requested statistics counters for one client."""
