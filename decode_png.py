@@ -20,7 +20,7 @@ class ImageExtractor:
         self.jpeg_start = b'\xFF\xD8'
         self.jpeg_end = b'\xFF\xD9'
         self.found_images = []
-        self.encryptor = Encryption()
+        self.encryptor = encryptor or Encryption()
 
     def receive_media(self):
         """
@@ -29,14 +29,9 @@ class ImageExtractor:
         :return: binary data of the received media file
         """
         media_size = int(self.encryptor.receive_encrypted_message(self.client_socket))
-        media_data = b''
-
-        while len(media_data) < media_size:
-            chunk = self.client_socket.recv(4096)
-            if not chunk:
-                break
-            media_data += chunk
-
+        media_data = self.encryptor.receive_encrypted_bytes(self.client_socket)
+        if len(media_data) != media_size:
+            raise ValueError("Received media size does not match the declared size")
         return media_data
 
     def save_temp_file(self, data):
@@ -92,7 +87,7 @@ class ImageExtractor:
                 ack = self.encryptor.receive_encrypted_message(self.client_socket)
                 if ack != "ACK":
                     break
-                self.client_socket.sendall(data)
+                self.encryptor.send_encrypted_bytes(self.client_socket, data)
 
     def run(self):
         """

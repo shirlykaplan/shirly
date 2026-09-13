@@ -15,7 +15,7 @@ class DataHider:
         self.client_socket = client_socket
         self.db_manager = db_manager
         self.user_id = user_id
-        self.encryptor = Encryption()
+        self.encryptor = encryptor or Encryption()
 
     def fetch_media_menu(self):
         """
@@ -41,12 +41,9 @@ class DataHider:
         :return: The binary data sent by the client.
         """
         size = int(self.encryptor.receive_encrypted_message(self.client_socket))
-        data = b''
-        while len(data) < size:
-            chunk = self.client_socket.recv(4096)
-            if not chunk:
-                break
-            data += chunk
+        data = self.encryptor.receive_encrypted_bytes(self.client_socket)
+        if len(data) != size:
+            raise ValueError("Received file size does not match the declared size")
         return data
 
     def create_hidden_file(self, media_path, data_to_hide):
@@ -82,6 +79,7 @@ class DataHider:
 
         media_path = selected_media[1]  # Assuming image_path
         output_path = self.create_hidden_file(media_path, data_to_hide)
+        output_filename = output_path.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
 
         self.db_manager.insert_decrypted_media(self.user_id, 1, output_filename)
 

@@ -25,6 +25,7 @@ class Client:
         try:
             self.client_socket = socket.socket()
             self.client_socket.connect((IP, PORT))
+            self.encryptor.establish_client_session(self.client_socket)
             print("Connected to server")
         except Exception as e:
             print(f"Error connecting to server: {e}")
@@ -111,10 +112,22 @@ class Client:
         print(media_menu)
 
         # Select media and inform server
-        selected_media_id = str(random.randint(1, 4))
+        selected_media_id = input("Enter the media ID: ").strip()
         self.encryptor.send_encrypted_message(self.client_socket, selected_media_id)
 
-        data_to_hide_path = random.choice(self.usual_images)
+        print("\nAvailable local images:")
+        for index, image_path in enumerate(self.usual_images, start=1):
+            print(f"{index}: {os.path.basename(image_path)}")
+
+        while True:
+            image_choice = input(
+                f"Enter the image number (1-{len(self.usual_images)}): "
+            ).strip()
+            if image_choice.isdigit() and 1 <= int(image_choice) <= len(self.usual_images):
+                data_to_hide_path = self.usual_images[int(image_choice) - 1]
+                break
+            print("Invalid image number. Please try again.")
+
         print("Data to hide:", data_to_hide_path)
 
         if not os.path.exists(data_to_hide_path):
@@ -129,7 +142,7 @@ class Client:
         self.encryptor.send_encrypted_message(self.client_socket, str(len(data_to_hide)))
 
         # Send file content (raw, unencrypted)
-        self.client_socket.sendall(data_to_hide)
+        self.encryptor.send_encrypted_bytes(self.client_socket, data_to_hide)
 
         # Receive server response (encrypted)
         response = self.encryptor.receive_encrypted_message(self.client_socket)
@@ -159,7 +172,7 @@ class Client:
         self.encryptor.send_encrypted_message(self.client_socket, str(len(data)))
 
         # Send raw binary data (unencrypted)
-        self.client_socket.sendall(data)
+        self.encryptor.send_encrypted_bytes(self.client_socket, data)
 
         # Receive results
         num_images = int(self.encryptor.receive_encrypted_message(self.client_socket))
@@ -169,9 +182,9 @@ class Client:
             image_size = int(self.encryptor.receive_encrypted_message(self.client_socket))
             self.encryptor.send_encrypted_message(self.client_socket, "ACK")
 
-            image_data = b''
-            while len(image_data) < image_size:
-                image_data += self.client_socket.recv(4096)
+            image_data = self.encryptor.receive_encrypted_bytes(self.client_socket)
+            if len(image_data) != image_size:
+                raise ValueError("Received image size does not match the declared size")
 
             decoded_file_path = f"decoded_image_{i + 1}.jpg"
             with open(decoded_file_path, "wb") as file:
@@ -199,7 +212,7 @@ class Client:
             if not menu:
                 break
 
-            option = str(random.randint(1, 3))
+            option = input('Enter your option (1-3): ').strip()
             print("Chosen option:", option)
             self.encryptor.send_encrypted_message(self.client_socket, option)
 

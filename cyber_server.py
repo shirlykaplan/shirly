@@ -51,15 +51,20 @@ class Server:
     def update_client_list(self):
         self.client_listbox.delete(0, tk.END)
         with self.active_clients_lock:
-            active_clients = list(self.active_clients.values())
-        for client_id in active_clients:
-            self.client_listbox.insert(tk.END, client_id)
+            active_user_hashes = list(self.active_clients.values())
+        for user_hash in active_user_hashes:
+            client = self.db_manager.get_client_by_user_hash(user_hash)
+            if client:
+                self.client_listbox.insert(
+                    tk.END,
+                    f"{client[1]} | Files: {client[9]} | Hidden/Decoded: {client[10]}"
+                )
 
         self.all_client_listbox.delete(0, tk.END)
         for client in self.db_manager.get_all_rows("clients"):
             self.all_client_listbox.insert(
                 tk.END,
-                f"{client[3]} | Files: {client[9]} | Hidden data: {client[10]}"
+                f"{client[1]} | Files: {client[9]} | Hidden/Decoded: {client[10]}"
             )
 
     def show_client_details(self, user_hash):
@@ -129,20 +134,44 @@ class Server:
 
             image_listbox.bind("<Double-Button-1>", open_selected_image)
 
+    def show_selected_active_client_details(self):
+        selected_index = self.client_listbox.curselection()
+        if not selected_index:
+            return
+
+        with self.active_clients_lock:
+            active_user_hashes = list(self.active_clients.values())
+
+        index = selected_index[0]
+        if index < len(active_user_hashes):
+            self.show_client_details(active_user_hashes[index])
+
+    def show_selected_all_client_details(self):
+        selected_index = self.all_client_listbox.curselection()
+        if not selected_index:
+            return
+
+        clients = self.db_manager.get_all_rows("clients")
+        index = selected_index[0]
+        if index < len(clients):
+            self.show_client_details(clients[index][3])
+
     def handle_client(self, client_socket):
         user_hash = 'unknown'
+        encryptor = Encryption()
         try:
+            encryptor.establish_server_session(client_socket)
             while True:
-                auth_action = self.encryptor.receive_encrypted_message(client_socket)
+                auth_action = encryptor.receive_encrypted_message(client_socket)
                 if auth_action not in ("REGISTER", "LOGIN"):
-                    self.encryptor.send_encrypted_message(
+                    encryptor.send_encrypted_message(
                         client_socket,
                         "Please register or login first"
                     )
                     continue
 
-                username = self.encryptor.receive_encrypted_message(client_socket)
-                password_hash = self.encryptor.receive_encrypted_message(client_socket)
+                username = encryptor.receive_encrypted_message(client_socket)
+                password_hash = encryptor.receive_encrypted_message(client_socket)
                 user_hash = hashlib.sha256(username.encode()).hexdigest()
                 client_ip, client_port = client_socket.getpeername()
 
@@ -155,12 +184,12 @@ class Server:
                         if registered_id is None
                         else "Registration successful"
                     )
-                    self.encryptor.send_encrypted_message(client_socket, response)
+                    encryptor.send_encrypted_message(client_socket, response)
                     continue
 
                 user_hash = self.db_manager.authenticate_user(username, password_hash)
                 if user_hash is None:
-                    self.encryptor.send_encrypted_message(
+                    encryptor.send_encrypted_message(
                         client_socket,
                         "Invalid username or password"
                     )
@@ -180,18 +209,18 @@ class Server:
                 ["client_ip", "client_port", "last_seen"],
                 [client_ip, client_port, datetime.now()]
             )
-            self.encryptor.send_encrypted_message(client_socket, "Login successful")
+            encryptor.send_encrypted_message(client_socket, "Login successful")
             client_status = "AUTHENTICATED"
 
             self.update_gui_log(f"User {user_hash} connected - Status: {client_status}")
             self.update_client_list()
 
             while True:
-                self.encryptor.send_encrypted_message(client_socket, "\n1: Hide Data\n2: Decode Data\n3: Logout")
-                option = self.encryptor.receive_encrypted_message(client_socket)
+                encryptor.send_encrypted_message(client_socket, "\n1: Hide Data\n2: Decode Data\n3: Logout")
+                option = encryptor.receive_encrypted_message(client_socket)
 
                 if option == "1":
-                    hider = DataHider(client_socket, self.db_manager, user_hash)
+                    hider = DataHider(client_socket, self.db_manager, user_hash, encryptor)
                     result = hider.run()
                     if result:
                         media_id, media_type_id, path = result
@@ -203,8 +232,9 @@ class Server:
                         total_actions += 1
                         self.db_manager.update_row("clients", "user_hash", user_hash, ["total_sent_media"], [total_actions])
                         self.db_manager.insert_decrypted_media(user_hash, media_type_id, path)
+                        self.update_client_list()
                 elif option == "2":
-                    extractor = ImageExtractor(client_socket, self.db_manager, user_hash)
+                    extractor = ImageExtractor(client_socket, self.db_manager, user_hash, encryptor)
                     media_id, media_type, path = extractor.run()
                     self.db_manager.increment_client_statistics(
                         user_hash,
@@ -214,11 +244,12 @@ class Server:
                     total_actions += 1
                     self.db_manager.update_row("clients", "user_hash", user_hash, ["total_sent_media"], [total_actions])
                     self.db_manager.insert_decrypted_media(user_hash, media_id, path)
+                    self.update_client_list()
                 elif option == "3":
                     self.update_gui_log(f"User {user_hash} disconnected.")
                     break
                 else:
-                    self.encryptor.send_encrypted_message(client_socket, "Invalid option.")
+                    encryptor.send_encrypted_message(client_socket, "Invalid option.")
         except Exception as e:
             self.update_gui_log(f"Error handling user {user_hash}: {e}")
         finally:
@@ -275,12 +306,19 @@ class Server:
 
         self.client_listbox = Listbox(self.root, bg='black', fg='white')
         self.client_listbox.pack(fill='x', padx=10, pady=5)
-        self.client_listbox.bind("<Double-Button-1>", lambda event: self.show_client_details(self.client_listbox.get(self.client_listbox.curselection())))
+        self.client_listbox.bind(
+            "<Double-Button-1>",
+            lambda event: self.show_selected_active_client_details()
+        )
 
         # Create all clients statistics list
         Label(self.root, text="All Users and Statistics", font=("Arial", 14, "bold"), fg="white", bg="black").pack(pady=5)
         self.all_client_listbox = Listbox(self.root, bg='black', fg='white')
         self.all_client_listbox.pack(expand=True, fill='both', padx=10, pady=5)
+        self.all_client_listbox.bind(
+            "<Double-Button-1>",
+            lambda event: self.show_selected_all_client_details()
+        )
 
         # Start server in a separate thread
         threading.Thread(target=self.start_server, daemon=True).start()
