@@ -1,6 +1,9 @@
 import socket
 import os
 import random
+import hashlib
+import tkinter as tk
+from tkinter import messagebox
 from PIL import Image
 from constants import IP, PORT, CHUNK_SIZE
 from encrypt import Encryption
@@ -27,12 +30,63 @@ class Client:
             print(f"Error connecting to server: {e}")
             self.client_socket = None
 
-    def send_client_id(self):
-        client_id = str(random.randint(1, 6))
-        print("The client id ", client_id)
-        self.encryptor.send_encrypted_message(self.client_socket, client_id)
-        server_response = self.encryptor.receive_encrypted_message(self.client_socket)
-        print(server_response)
+    def authenticate(self):
+        auth_window = tk.Tk()
+        login_succeeded = False
+        auth_window.title("Masker Authentication")
+        auth_window.geometry("320x180")
+
+        tk.Label(auth_window, text="Username").pack(pady=(10, 0))
+        username_entry = tk.Entry(auth_window)
+        username_entry.pack()
+
+        tk.Label(auth_window, text="Password").pack(pady=(5, 0))
+        password_entry = tk.Entry(auth_window, show="*")
+        password_entry.pack()
+
+        def send_authentication(action):
+            username = username_entry.get().strip()
+            password = password_entry.get()
+            if not username or not password:
+                messagebox.showerror("Authentication error", "Username and password are required.")
+                return
+
+            try:
+                self.encryptor.send_encrypted_message(self.client_socket, action)
+                self.encryptor.send_encrypted_message(self.client_socket, username)
+                password_hash = hashlib.sha256(password.encode()).hexdigest()
+                self.encryptor.send_encrypted_message(self.client_socket, password_hash)
+                response = self.encryptor.receive_encrypted_message(self.client_socket)
+            except Exception as error:
+                messagebox.showerror("Connection error", str(error))
+                return
+
+            if action == "REGISTER":
+                if response == "Registration successful":
+                    messagebox.showinfo("Register", response)
+                else:
+                    messagebox.showerror("Register", response)
+            elif response == "Login successful":
+                nonlocal login_succeeded
+                login_succeeded = True
+                messagebox.showinfo("Login", response)
+                auth_window.destroy()
+            else:
+                messagebox.showerror("Login", response)
+
+        tk.Button(
+            auth_window,
+            text="Register",
+            command=lambda: send_authentication("REGISTER")
+        ).pack(side="left", padx=45, pady=15)
+        tk.Button(
+            auth_window,
+            text="Login",
+            command=lambda: send_authentication("LOGIN")
+        ).pack(side="right", padx=45, pady=15)
+
+        auth_window.mainloop()
+        return login_succeeded
 
     def receive_menu(self):
         try:
@@ -136,7 +190,9 @@ class Client:
         if not self.client_socket:
             return
 
-        self.send_client_id()
+        if not self.authenticate():
+            self.client_socket.close()
+            return
 
         while True:
             menu = self.receive_menu()

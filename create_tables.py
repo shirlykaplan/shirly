@@ -9,9 +9,12 @@ def create_all_tables(db_manager):
     """
     db_manager.create_table(
         "clients",
-        "(client_id INT PRIMARY KEY, client_ip VARCHAR(255), client_port INT, last_seen DATETIME, ddos_status BOOLEAN, total_sent_media INT)"
+        "(client_id INT PRIMARY KEY, username VARCHAR(255) UNIQUE, password_hash VARCHAR(64), user_hash VARCHAR(64) UNIQUE, client_ip VARCHAR(255), client_port INT, last_seen DATETIME, ddos_status BOOLEAN, total_sent_media INT, total_files_uploaded INT DEFAULT 0, hidden_data_files INT DEFAULT 0)"
     )
-    
+    db_manager.ensure_client_statistics_columns()
+    db_manager.ensure_authentication_columns()
+    db_manager.ensure_user_hash_column()
+
     db_manager.create_table(
         "decrypted_media",
         "(user_id VARCHAR(255), media_type_id INT, path_to_decrypted_media VARCHAR(255))"

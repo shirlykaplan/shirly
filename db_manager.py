@@ -93,6 +93,49 @@ class DatabaseManager:
             cursor.execute(query)
             self.conn.commit()
             print(f"Table {table_name} created successfully.")
+
+    def ensure_client_statistics_columns(self):
+        """Add client statistics columns when upgrading an existing clients table."""
+        cursor = self.conn.cursor()
+        cursor.execute("SHOW COLUMNS FROM clients")
+        columns = {column[0] for column in cursor.fetchall()}
+
+        if "total_files_uploaded" not in columns:
+            cursor.execute(
+                "ALTER TABLE clients ADD COLUMN total_files_uploaded INT DEFAULT 0"
+            )
+        if "hidden_data_files" not in columns:
+            cursor.execute(
+                "ALTER TABLE clients ADD COLUMN hidden_data_files INT DEFAULT 0"
+            )
+        self.conn.commit()
+
+    def ensure_authentication_columns(self):
+        """Add authentication columns when upgrading an existing clients table."""
+        cursor = self.conn.cursor()
+        cursor.execute("SHOW COLUMNS FROM clients")
+        columns = {column[0] for column in cursor.fetchall()}
+
+        if "username" not in columns:
+            cursor.execute(
+                "ALTER TABLE clients ADD COLUMN username VARCHAR(255) UNIQUE"
+            )
+        if "password_hash" not in columns:
+            cursor.execute(
+                "ALTER TABLE clients ADD COLUMN password_hash VARCHAR(64)"
+            )
+        self.conn.commit()
+
+    def ensure_user_hash_column(self):
+        """Add the derived user identifier when upgrading an existing clients table."""
+        cursor = self.conn.cursor()
+        cursor.execute("SHOW COLUMNS FROM clients")
+        columns = {column[0] for column in cursor.fetchall()}
+        if "user_hash" not in columns:
+            cursor.execute(
+                "ALTER TABLE clients ADD COLUMN user_hash VARCHAR(64) UNIQUE"
+            )
+        self.conn.commit()
     
     def delete_table(self, table_name):
         """Drop a table if it exists"""
@@ -245,7 +288,61 @@ class DatabaseManager:
             print(f"Media record inserted: User ID={user_id}, Media Type={media_type_id}, Path={path}")
         else:
             print("Table `decrypted_media` does not exist.")
-    
+
+    def increment_client_statistics(self, user_hash, files_uploaded=0, hidden_data_files=0):
+        """Increase the requested statistics counters for one client."""
+        cursor = self.conn.cursor()
+        cursor.execute(
+            """
+            UPDATE clients
+            SET total_files_uploaded = total_files_uploaded + %s,
+                hidden_data_files = hidden_data_files + %s
+            WHERE user_hash = %s
+            """,
+            (files_uploaded, hidden_data_files, user_hash)
+        )
+        self.conn.commit()
+
+    def register_user(self, username, password_hash, user_hash, client_ip, client_port):
+        """Create a new user and return its internal user hash."""
+        cursor = self.conn.cursor()
+        cursor.execute("SELECT client_id FROM clients WHERE username = %s", (username,))
+        if cursor.fetchone() is not None:
+            return None
+
+        cursor.execute("SELECT COALESCE(MAX(client_id), 0) + 1 FROM clients")
+        client_id = cursor.fetchone()[0]
+        cursor.execute(
+            """
+            INSERT INTO clients (
+                client_id, username, password_hash, user_hash, client_ip, client_port,
+                last_seen, ddos_status, total_sent_media,
+                total_files_uploaded, hidden_data_files
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (client_id, username, password_hash, user_hash, client_ip, client_port,
+             datetime.now(), False, 0, 0, 0)
+        )
+        self.conn.commit()
+        return user_hash
+
+    def authenticate_user(self, username, password_hash):
+        """Return the internal user hash for matching credentials, or None."""
+        cursor = self.conn.cursor()
+        cursor.execute(
+            "SELECT user_hash FROM clients WHERE username = %s AND password_hash = %s",
+            (username, password_hash)
+        )
+        row = cursor.fetchone()
+        return row[0] if row else None
+
+    def get_client_by_user_hash(self, user_hash):
+        """Return one client row identified by its internal user hash."""
+        cursor = self.conn.cursor()
+        cursor.execute("SELECT * FROM clients WHERE user_hash = %s", (user_hash,))
+        return cursor.fetchone()
+
     def close(self):
         """Close the database connection"""
         if self.conn:
