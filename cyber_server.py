@@ -1,6 +1,8 @@
 import socket
 import threading
 import hashlib
+import random
+import csv
 import tkinter as tk
 from tkinter import Label, scrolledtext, Toplevel, Listbox, Button
 from constants import IP, PORT, resource_path
@@ -9,13 +11,22 @@ from create_tables import create_all_tables, populate_media_menu
 from hide_png import DataHider
 from decode_png import ImageExtractor
 from datetime import datetime
-from PIL import Image, ImageTk
 import os
 import pygame
 import time
 from encrypt import Encryption
 
 class Server:
+    # BLACKSPACE cyber theme
+    BG = "#050810"
+    PANEL_BG = "#0a0f1a"
+    ACCENT = "#00ffc8"
+    ACCENT2 = "#ff00e0"
+    FG = "#c9ffd8"
+    DIM = "#5f6b7a"
+    MONO = ("Consolas", 10)
+    MONO_BOLD = ("Consolas", 12, "bold")
+
     def __init__(self):
         # Initialize database connection
         self.db_manager = DatabaseManager("localhost", "root", "mysql123", "mysql")
@@ -31,20 +42,19 @@ class Server:
         self.log_text = None
         self.client_listbox = None
         self.all_client_listbox = None
-        self.bg_image = None
         self.client_details_images = {}
         self.active_clients = {}
         self.active_clients_lock = threading.Lock()
 
     def play_audio(self):
         pygame.mixer.init()
-        pygame.mixer.music.load(resource_path("intro.mp3"))
+        pygame.mixer.music.load(resource_path("personal_audio.mp3"))
         pygame.mixer.music.play()
         pygame.mixer.music.queue(resource_path("montana skies.mp3"))
 
     def update_gui_log(self, message):
         self.log_text.config(state=tk.NORMAL)
-        self.log_text.insert(tk.END, message + "\n")
+        self.log_text.insert(tk.END, f"> {message}\n")
         self.log_text.config(state=tk.DISABLED)
         self.log_text.yview(tk.END)
 
@@ -55,66 +65,97 @@ class Server:
         for user_hash in active_user_hashes:
             client = self.db_manager.get_client_by_user_hash(user_hash)
             if client:
+                username = client.get("username") or f"User_{user_hash[:6]}"
+                hidden_count = client.get("hidden_data_files") or 0
+                decoded_count = client.get("files_decoded") or 0
                 self.client_listbox.insert(
                     tk.END,
-                    f"{client[1]} | Files: {client[9]} | Hidden/Decoded: {client[10]}"
+                    f"User: {username}  |  Hidden: {hidden_count}  |  Decoded: {decoded_count}"
                 )
 
         self.all_client_listbox.delete(0, tk.END)
-        for client in self.db_manager.get_all_rows("clients"):
-            self.all_client_listbox.insert(
-                tk.END,
-                f"{client[1]} | Files: {client[9]} | Hidden/Decoded: {client[10]}"
-            )
+        for client in self.db_manager.get_all_clients():
+            username = client.get("username") or f"User_{(client.get('user_hash') or 'Unknown')[:6]}"
+            self.all_client_listbox.insert(tk.END, f"User: {username}")
+
+    def export_statistics_report(self):
+        """Export a CSV snapshot of every client's stats (personal feature: reporting)."""
+        clients = self.db_manager.get_all_clients()
+        if not clients:
+            self.update_gui_log("[Report] No clients to export.")
+            return
+
+        fieldnames = [
+            "username", "user_hash", "client_ip", "last_seen",
+            "total_sent_media", "hidden_data_files", "files_decoded", "ddos_status"
+        ]
+        filename = f"statistics_report_{datetime.now().strftime('%Y%m%d%H%M%S')}.csv"
+        report_path = resource_path(filename)
+
+        with open(report_path, "w", newline="", encoding="utf-8") as csv_file:
+            writer = csv.DictWriter(csv_file, fieldnames=fieldnames, extrasaction="ignore")
+            writer.writeheader()
+            for client in clients:
+                writer.writerow(client)
+
+        self.update_gui_log(f"[Report] Statistics exported to {filename}")
 
     def show_client_details(self, user_hash):
         client = self.db_manager.get_client_by_user_hash(user_hash)
         if not client:
             return
 
-        details_window = Toplevel()
+        details_window = Toplevel(bg=self.BG)
         details_window.title(f"User {user_hash} Details")
-        details_window.geometry("400x350")
+        details_window.geometry("420x380")
+        details_window.configure(bg=self.BG)
 
-        # Create and store image reference in the window itself to prevent garbage collection
-        bg_image = ImageTk.PhotoImage(Image.open(resource_path("logo_cyber.jpeg")))
-        bg_label = Label(details_window, image=bg_image)
-        bg_label.image = bg_image  # Keep a reference to prevent garbage collection
-        bg_label.place(relwidth=1, relheight=1)
+        Label(
+            details_window, text="[ CLIENT PROFILE ]", font=self.MONO_BOLD,
+            fg=self.ACCENT, bg=self.BG
+        ).pack(anchor="w", padx=14, pady=(14, 8))
 
         details = [
-            f"ID: {client[0]}",
-            f"Username: {client[1]}",
-            f"User hash: {client[3]}",
-            f"IP: {client[4]}",
-            f"Port: {client[5]}",
-            f"Last Seen: {client[6]}",
-            f"Total Actions: {client[8]}",
-            f"Status: {'Existing' if client[8] > 0 else 'New'}"
+            f"ID: {client['client_id']}",
+            f"Username: {client['username']}",
+            f"User hash: {client['user_hash']}",
+            f"IP: {client['client_ip']}",
+            f"Port: {client['client_port']}",
+            f"Last Seen: {client['last_seen']}",
+            f"Total Actions: {client['total_sent_media']}",
+            f"Files Hidden: {client.get('hidden_data_files') or 0}",
+            f"Files Decoded: {client.get('files_decoded') or 0}",
+            f"Status: {'Existing' if (client['total_sent_media'] or 0) > 0 else 'New'}"
         ]
 
         for detail in details:
-            lbl = Label(details_window, text=detail, fg='white', bg='black')
-            lbl.pack(anchor="w", padx=10, pady=2)
+            lbl = Label(details_window, text=f"> {detail}", font=self.MONO, fg=self.FG, bg=self.BG, anchor="w")
+            lbl.pack(anchor="w", padx=20, pady=2, fill="x")
 
-        history_button = Button(details_window, text="History", command=lambda: self.show_client_history(user_hash), bg='gray', fg='white')
-        history_button.pack(pady=10)
+        history_button = Button(
+            details_window, text="[ VIEW HISTORY ]", command=lambda: self.show_client_history(user_hash),
+            bg=self.PANEL_BG, fg=self.ACCENT, font=self.MONO_BOLD, activebackground=self.ACCENT,
+            activeforeground="black", relief="flat", highlightbackground=self.ACCENT, highlightthickness=1
+        )
+        history_button.pack(pady=16)
 
     def show_client_history(self, user_hash):
-        history_window = Toplevel()
+        history_window = Toplevel(bg=self.BG)
         history_window.title(f"User {user_hash} - History")
         history_window.geometry("600x400")
+        history_window.configure(bg=self.BG)
 
-        # Create and store image reference in the window itself
-        bg_image = ImageTk.PhotoImage(Image.open(resource_path("logo_cyber.jpeg")))
-        bg_label = Label(history_window, image=bg_image)
-        bg_label.image = bg_image  # Keep a reference to prevent garbage collection
-        bg_label.place(relwidth=1, relheight=1)
+        history_label = Label(
+            history_window, text=f"[ IMAGE HISTORY :: {user_hash[:12]}... ]",
+            font=self.MONO_BOLD, fg=self.ACCENT, bg=self.BG
+        )
+        history_label.pack(pady=10)
 
-        history_label = Label(history_window, text=f"User {user_hash} Image History", font=("Arial", 12, "bold"), fg="white", bg="black")
-        history_label.pack(pady=5)
-
-        image_listbox = Listbox(history_window, height=15, width=80, bg="black", fg="white", selectbackground="gray")
+        image_listbox = Listbox(
+            history_window, height=15, width=80, bg=self.PANEL_BG, fg=self.FG,
+            font=self.MONO, selectbackground=self.ACCENT2, selectforeground="black",
+            relief="flat", highlightbackground=self.ACCENT, highlightthickness=1
+        )
         image_listbox.pack(padx=10, pady=5, expand=True, fill="both")
 
         images = self.db_manager.get_rows_with_value("decrypted_media", "user_id", user_hash)
@@ -151,10 +192,10 @@ class Server:
         if not selected_index:
             return
 
-        clients = self.db_manager.get_all_rows("clients")
+        clients = self.db_manager.get_all_clients()
         index = selected_index[0]
         if index < len(clients):
-            self.show_client_details(clients[index][3])
+            self.show_client_details(clients[index]['user_hash'])
 
     def handle_client(self, client_socket):
         user_hash = 'unknown'
@@ -201,7 +242,7 @@ class Server:
                 self.active_clients[client_socket] = user_hash
 
             existing_client = self.db_manager.get_client_by_user_hash(user_hash)
-            total_actions = existing_client[8]
+            total_actions = existing_client['total_sent_media']
             self.db_manager.update_row(
                 "clients",
                 "user_hash",
@@ -235,11 +276,11 @@ class Server:
                         self.update_client_list()
                 elif option == "2":
                     extractor = ImageExtractor(client_socket, self.db_manager, user_hash, encryptor)
-                    media_id, media_type, path = extractor.run()
+                    media_id, media_type, path, decoded_count = extractor.run()
                     self.db_manager.increment_client_statistics(
                         user_hash,
                         files_uploaded=1,
-                        hidden_data_files=1 if path else 0
+                        files_decoded=decoded_count
                     )
                     total_actions += 1
                     self.db_manager.update_row("clients", "user_hash", user_hash, ["total_sent_media"], [total_actions])
@@ -267,60 +308,171 @@ class Server:
             client_socket, _ = server_socket.accept()
             threading.Thread(target=self.handle_client, args=(client_socket,), daemon=True).start()
 
-    def create_gui(self):
-        self.play_audio()
-        
-        # Create splash screen
+    @staticmethod
+    def _blend_colors(color_a, color_b, ratio):
+        """Linearly interpolate between two '#rrggbb' colors."""
+        ra, ga, ba = int(color_a[1:3], 16), int(color_a[3:5], 16), int(color_a[5:7], 16)
+        rb, gb, bb = int(color_b[1:3], 16), int(color_b[3:5], 16), int(color_b[5:7], 16)
+        r = int(ra + (rb - ra) * ratio)
+        g = int(ga + (gb - ga) * ratio)
+        b = int(ba + (bb - ba) * ratio)
+        return f"#{r:02x}{g:02x}{b:02x}"
+
+    def create_splash_screen(self):
+        """Badass splash screen: matrix rain, glitch title, pulsing neon border, terminal loading bar."""
+        width, height = 560, 420
+        accent = "#00ffc8"
+        magenta = "#ff00e0"
+        glyphs = "01XYZ$#%&?!"
+        title_text = "BLACKSPACE"
+        subtitle_full = "> STEGANOGRAPHY & SECURE TRANSFER_"
+
         splash = Toplevel()
-        splash.geometry("400x400")
         splash.overrideredirect(True)
+        splash.configure(bg="black")
 
-        # Load and keep reference to splash image
-        logo = Image.open(resource_path("poke.jpg")).resize((400, 400))
-        logo_photo = ImageTk.PhotoImage(logo)
-        label = Label(splash, image=logo_photo)
-        label.image = logo_photo  # Keep reference
-        label.pack()
+        screen_x = (splash.winfo_screenwidth() - width) // 2
+        screen_y = (splash.winfo_screenheight() - height) // 2
+        splash.geometry(f"{width}x{height}+{screen_x}+{screen_y}")
 
-        splash.update()
-        time.sleep(4)
+        canvas = tk.Canvas(splash, width=width, height=height, highlightthickness=0, bg="black")
+        canvas.pack(fill="both", expand=True)
+
+        col_width = 16
+        columns = width // col_width
+        col_state = [
+            {"y": random.randint(-height, 0), "speed": random.randint(6, 16), "len": random.randint(3, 6)}
+            for _ in range(columns)
+        ]
+
+        total_frames = 42
+        for frame in range(total_frames):
+            canvas.delete("all")
+
+            # Matrix-style falling code rain
+            for col_index, state in enumerate(col_state):
+                x = col_index * col_width + 6
+                for row in range(state["len"]):
+                    y = state["y"] - row * 16
+                    if 0 <= y <= height:
+                        char = random.choice(glyphs)
+                        shade = max(0, 255 - row * 40)
+                        color = "#c9ffd8" if row == 0 else f"#00{shade:02x}3c"
+                        canvas.create_text(x, y, text=char, font=("Consolas", 12, "bold"), fill=color)
+                state["y"] += state["speed"]
+                if state["y"] - state["len"] * 16 > height:
+                    state["y"] = random.randint(-height, 0)
+
+            # Pulsing neon border
+            pulse_ratio = abs((frame % 20) - 10) / 10
+            border_color = self._blend_colors(accent, magenta, pulse_ratio)
+            canvas.create_rectangle(4, 4, width - 4, height - 4, outline=border_color, width=4)
+            canvas.create_rectangle(10, 10, width - 10, height - 10, outline="#102018", width=1)
+
+            # Glitch title (jittering for the first frames, then settles)
+            jitter = random.randint(-3, 3) if frame < 12 else 0
+            canvas.create_text(width // 2 + 3 + jitter, 150, text=title_text, font=("Consolas", 44, "bold"), fill="#ff0060")
+            canvas.create_text(width // 2 - 3 + jitter, 150, text=title_text, font=("Consolas", 44, "bold"), fill="#00e0ff")
+            canvas.create_text(width // 2, 150, text=title_text, font=("Consolas", 44, "bold"), fill="white")
+
+            # Typing-effect subtitle with blinking cursor
+            chars_to_show = min(len(subtitle_full), int(len(subtitle_full) * (frame + 1) / (total_frames * 0.6)))
+            cursor = "█" if frame % 6 < 3 else " "
+            canvas.create_text(width // 2, 195, text=subtitle_full[:chars_to_show] + cursor, font=("Consolas", 13), fill=accent)
+
+            # Footer: project author / version
+            canvas.create_text(width // 2, 300, text="// Presented by: Shirly Kaplan", font=("Consolas", 14, "bold"), fill="white")
+            canvas.create_text(width // 2, 322, text="v1.0", font=("Consolas", 11), fill="#7a8699")
+
+            # Terminal-style loading bar
+            percent = int(100 * (frame + 1) / total_frames)
+            slots = 30
+            filled = int(slots * percent / 100)
+            bar_text = "[" + "█" * filled + "-" * (slots - filled) + f"] {percent:3d}%"
+            canvas.create_text(width // 2, 370, text=bar_text, font=("Consolas", 13), fill=accent)
+            canvas.create_text(width // 2, 392, text="INITIALIZING SECURE CHANNEL...", font=("Consolas", 10), fill="#5f6b7a")
+
+            splash.update()
+            time.sleep(0.09)
+
         splash.destroy()
 
-        # Destroy the initial withdrawn root and create a new one
+    def create_gui(self):
+        self.play_audio()
+        self.create_splash_screen()
+
         self.root.destroy()
         self.root = tk.Tk()
-        self.root.title("Server GUI")
-        self.root.geometry("500x500")
+        self.root.title("BLACKSPACE :: Command Center")
+        self.root.geometry("560x620")
+        self.root.configure(bg=self.BG)
 
-        # Load and keep reference to background image
-        self.bg_image = ImageTk.PhotoImage(Image.open(resource_path("mizperamon1.png")))
-        bg_label = Label(self.root, image=self.bg_image)
-        bg_label.place(relwidth=1, relheight=1)
+        # Header banner
+        header = tk.Frame(self.root, bg=self.BG)
+        header.pack(fill="x", padx=16, pady=(14, 0))
+        Label(
+            header, text="BLACKSPACE", font=("Consolas", 22, "bold"),
+            fg=self.ACCENT, bg=self.BG
+        ).pack(side="left")
+        Label(
+            header, text="v1.0  //  Shirly Kaplan", font=self.MONO,
+            fg=self.DIM, bg=self.BG
+        ).pack(side="right", pady=(8, 0))
+        tk.Frame(self.root, bg=self.ACCENT, height=2).pack(fill="x", padx=16, pady=(6, 12))
 
-        # Create scrolled text for logs
-        self.log_text = scrolledtext.ScrolledText(self.root, state=tk.DISABLED, wrap=tk.WORD, height=10, bg='black', fg='white')
-        self.log_text.pack(expand=True, fill='both', padx=10, pady=5)
+        # Export button pinned to the bottom of the window (packed first so it always
+        # keeps its space, regardless of how much the expandable lists above grow).
+        Button(
+            self.root, text="[ EXPORT STATISTICS REPORT ]", command=self.export_statistics_report,
+            bg=self.PANEL_BG, fg=self.ACCENT, font=self.MONO_BOLD, activebackground=self.ACCENT,
+            activeforeground="black", relief="flat", highlightbackground=self.ACCENT, highlightthickness=1
+        ).pack(side="bottom", pady=(8, 16))
 
-        # Create active clients list
-        Label(self.root, text="Online / Active Users", font=("Arial", 14, "bold"), fg="white", bg="black").pack(pady=5)
+        # Server log
+        Label(self.root, text="[ SERVER LOG ]", font=self.MONO_BOLD, fg=self.ACCENT, bg=self.BG).pack(anchor="w", padx=16)
+        self.log_text = scrolledtext.ScrolledText(
+            self.root, state=tk.DISABLED, wrap=tk.WORD, height=10,
+            bg="black", fg=self.ACCENT, insertbackground=self.ACCENT,
+            font=self.MONO, relief="flat", highlightbackground=self.ACCENT, highlightthickness=1
+        )
+        self.log_text.pack(expand=True, fill='both', padx=16, pady=(4, 12))
 
-        self.client_listbox = Listbox(self.root, bg='black', fg='white')
-        self.client_listbox.pack(fill='x', padx=10, pady=5)
+        # Connected Clients
+        Label(self.root, text="[ CONNECTED CLIENTS ]", font=self.MONO_BOLD, fg=self.ACCENT, bg=self.BG).pack(anchor="w", padx=16)
+        self.client_listbox = Listbox(
+            self.root, bg=self.PANEL_BG, fg=self.FG, font=self.MONO,
+            selectbackground=self.ACCENT2, selectforeground="black",
+            relief="flat", highlightbackground=self.ACCENT, highlightthickness=1
+        )
+        self.client_listbox.pack(fill='x', padx=16, pady=(4, 12))
+        self.client_listbox.bind(
+            "<Button-1>",
+            lambda event: self.update_client_list()
+        )
         self.client_listbox.bind(
             "<Double-Button-1>",
             lambda event: self.show_selected_active_client_details()
         )
 
-        # Create all clients statistics list
-        Label(self.root, text="All Users and Statistics", font=("Arial", 14, "bold"), fg="white", bg="black").pack(pady=5)
-        self.all_client_listbox = Listbox(self.root, bg='black', fg='white')
-        self.all_client_listbox.pack(expand=True, fill='both', padx=10, pady=5)
+        # All Clients
+        Label(self.root, text="[ ALL CLIENTS ]", font=self.MONO_BOLD, fg=self.ACCENT, bg=self.BG).pack(anchor="w", padx=16)
+        self.all_client_listbox = Listbox(
+            self.root, bg=self.PANEL_BG, fg=self.FG, font=self.MONO,
+            selectbackground=self.ACCENT2, selectforeground="black",
+            relief="flat", highlightbackground=self.ACCENT, highlightthickness=1
+        )
+        self.all_client_listbox.pack(expand=True, fill='both', padx=16, pady=(4, 16))
+        self.all_client_listbox.bind(
+            "<Button-1>",
+            lambda event: self.update_client_list()
+        )
         self.all_client_listbox.bind(
             "<Double-Button-1>",
             lambda event: self.show_selected_all_client_details()
         )
 
-        # Start server in a separate thread
+        self.update_client_list()
+
         threading.Thread(target=self.start_server, daemon=True).start()
         self.root.mainloop()
 

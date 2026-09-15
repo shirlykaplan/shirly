@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+
+decoded_image_*.jpg
+hidden_*.jpg
+statistics_report_*.csv
+temp_*.jpg

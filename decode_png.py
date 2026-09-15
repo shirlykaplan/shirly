@@ -9,10 +9,9 @@ class ImageExtractor:
     extracting hidden JPEG images from it, saving them, and sending them back.
     """
 
-    def __init__(self, client_socket, db_manager, user_id):
+    def __init__(self, client_socket, db_manager, user_id, encryptor=None):
         """
-        Initializes the extractor with the client's socket, DB manager, and user ID.
-        
+        Initializes the extractor with the client's socket, DB manager, user ID, and encryptor.
         """
         self.client_socket = client_socket
         self.db_manager = db_manager
@@ -93,7 +92,7 @@ class ImageExtractor:
         """
         Executes the full flow: receive, extract, send back hidden images.
 
-        :return: (media_type_id, media_type, first_output_path) tuple
+        :return: (media_type_id, media_type, first_output_path, decoded_count) tuple
         """
         media_data = self.receive_media()
         temp_path = self.save_temp_file(media_data)
@@ -102,6 +101,6 @@ class ImageExtractor:
         os.remove(temp_path)
 
         if self.found_images:
-            return 1, "image", self.found_images[0]
+            return 1, "image", self.found_images[0], len(self.found_images)
         else:
-            return 1, "image", ""
+            return 1, "image", "", 0

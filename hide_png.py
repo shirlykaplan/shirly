@@ -7,10 +7,10 @@ class DataHider:
     A class to handle the process of receiving data from a client and hiding it in a base media file.
     """
 
-    def __init__(self, client_socket, db_manager, user_id):
+    def __init__(self, client_socket, db_manager, user_id, encryptor=None):
         """
         Initializes the DataHider with necessary resources.
-        
+
         """
         self.client_socket = client_socket
         self.db_manager = db_manager
@@ -77,8 +77,15 @@ class DataHider:
 
         data_to_hide = self.receive_data_to_hide()
 
-        media_path = selected_media[1]  # Assuming image_path
-        output_path = self.create_hidden_file(media_path, data_to_hide)
+        media_path = selected_media[1] or selected_media[2] or selected_media[3]  # image_path / audio_path / video_path
+        try:
+            output_path = self.create_hidden_file(media_path, data_to_hide)
+        except FileNotFoundError:
+            self.encryptor.send_encrypted_message(
+                self.client_socket,
+                f"Selected media file '{media_path}' is missing on the server. Please choose another option."
+            )
+            return
         output_filename = output_path.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
 
         self.db_manager.insert_decrypted_media(self.user_id, 1, output_filename)

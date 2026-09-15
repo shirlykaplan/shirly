@@ -109,6 +109,10 @@ class DatabaseManager:
             cursor.execute(
                 "ALTER TABLE clients ADD COLUMN hidden_data_files INT DEFAULT 0"
             )
+        if "files_decoded" not in columns:
+            cursor.execute(
+                "ALTER TABLE clients ADD COLUMN files_decoded INT DEFAULT 0"
+            )
         self.conn.commit()
 
     def ensure_authentication_columns(self):
@@ -314,17 +318,18 @@ class DatabaseManager:
                     )
         self.conn.commit()
 
-    def increment_client_statistics(self, user_hash, files_uploaded=0, hidden_data_files=0):
+    def increment_client_statistics(self, user_hash, files_uploaded=0, hidden_data_files=0, files_decoded=0):
         """Increase the requested statistics counters for one client."""
         cursor = self.conn.cursor()
         cursor.execute(
             """
             UPDATE clients
             SET total_files_uploaded = total_files_uploaded + %s,
-                hidden_data_files = hidden_data_files + %s
+                hidden_data_files = hidden_data_files + %s,
+                files_decoded = files_decoded + %s
             WHERE user_hash = %s
             """,
-            (files_uploaded, hidden_data_files, user_hash)
+            (files_uploaded, hidden_data_files, files_decoded, user_hash)
         )
         self.conn.commit()
 
@@ -363,10 +368,16 @@ class DatabaseManager:
         return row[0] if row else None
 
     def get_client_by_user_hash(self, user_hash):
-        """Return one client row identified by its internal user hash."""
-        cursor = self.conn.cursor()
+        """Return one client row (as a dict) identified by its internal user hash."""
+        cursor = self.conn.cursor(dictionary=True)
         cursor.execute("SELECT * FROM clients WHERE user_hash = %s", (user_hash,))
         return cursor.fetchone()
+
+    def get_all_clients(self):
+        """Return all client rows as dicts."""
+        cursor = self.conn.cursor(dictionary=True)
+        cursor.execute("SELECT * FROM clients")
+        return cursor.fetchall()
 
     def close(self):
         """Close the database connection"""

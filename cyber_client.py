@@ -1,6 +1,6 @@
 import socket
 import os
-import random
+import glob
 import hashlib
 import tkinter as tk
 from tkinter import messagebox
@@ -10,9 +10,6 @@ from encrypt import Encryption
 
 class Client:
     def __init__(self):
-        self.decrypted_list_paths = [
-            resource_path("hidden_1_1_20250618001315.jpg")
-        ]
         self.usual_images = [
             resource_path("logo_cyber.jpeg"),
             resource_path("poke.jpg"),
@@ -158,12 +155,26 @@ class Client:
 
     def handle_decode_option(self):
         print("\nYou chose to decode data.")
-        media_path = random.choice(self.decrypted_list_paths)
-        print("Decrypted file chosen:", media_path)
 
-        if not os.path.exists(media_path):
-            print("File does not exist. Returning to menu.")
+        available_files = sorted(glob.glob(resource_path("hidden_*.jpg")))
+        if not available_files:
+            print("No files available to decode. Returning to menu.")
             return
+
+        print("\nAvailable files to decode:")
+        for index, file_path in enumerate(available_files, start=1):
+            print(f"{index}: {os.path.basename(file_path)}")
+
+        while True:
+            file_choice = input(
+                f"Enter the file number (1-{len(available_files)}): "
+            ).strip()
+            if file_choice.isdigit() and 1 <= int(file_choice) <= len(available_files):
+                media_path = available_files[int(file_choice) - 1]
+                break
+            print("Invalid file number. Please try again.")
+
+        print("Selected file:", media_path)
 
         with open(media_path, "rb") as file:
             data = file.read()
