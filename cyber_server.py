@@ -27,6 +27,11 @@ class Server:
     MONO = ("Consolas", 10)
     MONO_BOLD = ("Consolas", 12, "bold")
 
+    # Brute-force login protection
+    MAX_LOGIN_ATTEMPTS = 5
+    LOGIN_ATTEMPT_WINDOW_SECONDS = 60
+    LOGIN_LOCKOUT_SECONDS = 60
+
     def __init__(self):
         # Initialize database connection
         self.db_manager = DatabaseManager("localhost", "root", "mysql123", "mysql")
@@ -46,6 +51,11 @@ class Server:
         self.active_clients = {}
         self.active_clients_lock = threading.Lock()
 
+        # Brute-force login protection state
+        self.failed_login_attempts = {}  # username -> [timestamps of recent failures]
+        self.locked_usernames = {}       # username -> unlock timestamp
+        self.login_guard_lock = threading.Lock()
+
     def play_audio(self):
         pygame.mixer.init()
         pygame.mixer.music.load(resource_path("personal_audio.mp3"))
@@ -57,6 +67,36 @@ class Server:
         self.log_text.insert(tk.END, f"> {message}\n")
         self.log_text.config(state=tk.DISABLED)
         self.log_text.yview(tk.END)
+
+    def is_login_locked(self, username):
+        """Check whether a username is currently locked out due to too many failed logins."""
+        with self.login_guard_lock:
+            unlock_at = self.locked_usernames.get(username)
+            if unlock_at is None:
+                return False
+            if time.time() >= unlock_at:
+                del self.locked_usernames[username]
+                self.failed_login_attempts.pop(username, None)
+                return False
+            return True
+
+    def register_failed_login(self, username):
+        """Record a failed login attempt. Returns True if this attempt just triggered a lockout."""
+        now = time.time()
+        with self.login_guard_lock:
+            attempts = self.failed_login_attempts.setdefault(username, [])
+            attempts[:] = [t for t in attempts if now - t < self.LOGIN_ATTEMPT_WINDOW_SECONDS]
+            attempts.append(now)
+            if len(attempts) >= self.MAX_LOGIN_ATTEMPTS:
+                self.locked_usernames[username] = now + self.LOGIN_LOCKOUT_SECONDS
+                return True
+            return False
+
+    def clear_failed_login(self, username):
+        """Reset the failed-attempt counter after a successful login."""
+        with self.login_guard_lock:
+            self.failed_login_attempts.pop(username, None)
+            self.locked_usernames.pop(username, None)
 
     def update_client_list(self):
         self.client_listbox.delete(0, tk.END)
@@ -228,13 +268,28 @@ class Server:
                     encryptor.send_encrypted_message(client_socket, response)
                     continue
 
-                user_hash = self.db_manager.authenticate_user(username, password_hash)
-                if user_hash is None:
+                if self.is_login_locked(username):
                     encryptor.send_encrypted_message(
                         client_socket,
-                        "Invalid username or password"
+                        f"Too many failed attempts. Account locked for {self.LOGIN_LOCKOUT_SECONDS} seconds."
                     )
                     continue
+
+                user_hash = self.db_manager.authenticate_user(username, password_hash)
+                if user_hash is None:
+                    locked_now = self.register_failed_login(username)
+                    if locked_now:
+                        self.update_gui_log(
+                            f"[Login Guard] '{username}' locked for {self.LOGIN_LOCKOUT_SECONDS}s "
+                            f"after {self.MAX_LOGIN_ATTEMPTS} failed attempts (possible brute-force)."
+                        )
+                        message = f"Too many failed attempts. Account locked for {self.LOGIN_LOCKOUT_SECONDS} seconds."
+                    else:
+                        message = "Invalid username or password"
+                    encryptor.send_encrypted_message(client_socket, message)
+                    continue
+
+                self.clear_failed_login(username)
                 break
 
             client_ip, client_port = client_socket.getpeername()
